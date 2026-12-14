@@ -84,9 +84,11 @@ jobs:
           echo "Temporary debug keystore check passed."
 
       - name: Build debug APK
+        id: build_apk
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Verify debug APK
+        id: verify_apk
         run: |
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
@@ -120,6 +122,7 @@ jobs:
           echo "Verified debug APK: ${APK_PATH}"
 
       - name: Upload debug APK artifact
+        id: upload_artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
@@ -201,12 +204,30 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_OUTCOME: ${{ steps.build_apk.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify_apk.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.upload_artifact.outcome }}
           PUBLISH_OUTCOME: ${{ steps.publish_release.outcome }}
           ASSET_NAME: ${{ steps.prepare_asset.outputs.asset_name }}
         run: |
           set -euo pipefail
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
+
+          if [ "$BUILD_OUTCOME" != "success" ] || [ "$VERIFY_OUTCOME" != "success" ] || [ "$UPLOAD_OUTCOME" != "success" ]; then
+            echo "::error::APK build or artifact upload failed (build=${BUILD_OUTCOME}, verify=${VERIFY_OUTCOME}, upload=${UPLOAD_OUTCOME}). Release publishing was skipped."
+            {
+              echo "## Debug APK Build Failed"
+              echo "The APK could not be built or uploaded, so GitHub Release publishing was skipped."
+              echo ""
+              echo "- **Build step:** \`${BUILD_OUTCOME}\`"
+              echo "- **Verify step:** \`${VERIFY_OUTCOME}\`"
+              echo "- **Artifact upload:** \`${UPLOAD_OUTCOME}\`"
+              echo ""
+              echo "Open the **Build debug APK** step log above to see the exact Gradle error."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           if [ "$PUBLISH_OUTCOME" = "success" ]; then
             RELEASE_URL="$(gh release view "$RELEASE_TAG" --json url --jq '.url')"
