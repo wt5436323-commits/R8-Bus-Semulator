@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() >= 7 && val.size() <= 9 && val.matches('^#[0-9a-fA-F]{6,8}$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.balanceBdt is int && data.balanceBdt >= 0 && data.balanceBdt <= 100000000 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.level is int && data.level >= 1 && data.level <= 999 &&
+             data.selectedBusId is string && data.selectedBusId.size() >= 1 && data.selectedBusId.size() <= 40 &&
+             data.ownedBusIds is list && data.ownedBusIds.size() >= 1 && data.ownedBusIds.size() <= 20 &&
+             data.ownedBusIds[0] is string &&
+             isHexColor(data.liveryColorHex) &&
+             data.completedMissions is int && data.completedMissions >= 0 && data.completedMissions <= 1000000 &&
+             (data.distanceKm is int || data.distanceKm is float) && data.distanceKm >= 0 && data.distanceKm <= 10000000 &&
+             data.languageCode in ['en', 'bn'] &&
+             data.graphicsQuality in ['LOW', 'MEDIUM', 'HIGH'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoom(data) {
+      return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+             data.roomCode.matches('^[A-Z0-9]+$') &&
+             data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 40 &&
+             data.routeId is string && data.routeId.size() >= 1 && data.routeId.size() <= 40 &&
+             data.status in ['LOBBY', 'DRIVING', 'CLOSED'] &&
+             data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 8 &&
+             data.memberUids is list && data.memberUids.size() <= 8 &&
+             (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoomPlayer(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.busId is string && data.busId.size() >= 1 && data.busId.size() <= 40 &&
+             isHexColor(data.liveryColorHex) &&
+             data.readyState in ['WAITING', 'READY', 'DRIVING'] &&
+             (data.worldX is int || data.worldX is float) && data.worldX >= -100000 && data.worldX <= 100000 &&
+             (data.worldZ is int || data.worldZ is float) && data.worldZ >= -100000 && data.worldZ <= 100000 &&
+             (data.headingDeg is int || data.headingDeg is float) && data.headingDeg >= -360 && data.headingDeg <= 360 &&
+             (data.speedKmh is int || data.speedKmh is float) && data.speedKmh >= 0 && data.speedKmh <= 220 &&
+             data.turnSignal in ['OFF', 'LEFT', 'RIGHT', 'HAZARD'] &&
+             data.headlightsOn is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoomMessage(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+    }
+
+    // 1. User Profiles (strictly owner-isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'balanceBdt', 'xp', 'level', 'selectedBusId', 'ownedBusIds', 'liveryColorHex', 'completedMissions', 'distanceKm', 'languageCode', 'graphicsQuality', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'balanceBdt', 'xp', 'level', 'selectedBusId', 'ownedBusIds', 'liveryColorHex', 'completedMissions', 'distanceKm', 'languageCode', 'graphicsQuality', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'balanceBdt', 'xp', 'level', 'selectedBusId', 'ownedBusIds', 'liveryColorHex', 'completedMissions', 'distanceKm', 'languageCode', 'graphicsQuality', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 2. Private Multiplayer Rooms (keyed by room code)
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       incoming().hostId == request.auth.uid &&
+                       incoming().roomCode == roomId &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['roomCode', 'hostId', 'roomName', 'routeId', 'status', 'maxPlayers', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roomCode', 'hostId', 'roomName', 'routeId', 'status', 'maxPlayers', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidRoom(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidRoom(incoming()) &&
+                       existing().status != 'CLOSED' &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Host room management
+                         (request.auth.uid == existing().hostId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['roomName', 'routeId', 'status', 'memberUids', 'updatedAt'])) ||
+                         // Action: Join private room by adding self
+                         (!(request.auth.uid in existing().memberUids) &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          existing().memberUids.size() < existing().maxPlayers &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])) ||
+                         // Action: Leave room by removing self
+                         (request.auth.uid in existing().memberUids &&
+                          !(request.auth.uid in incoming().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                          existing().memberUids.hasAll(incoming().memberUids) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostId == request.auth.uid;
+
+      // 3. Room Players (real-time positions, ready state, telemetry)
+      match /players/{playerId} {
+        allow get, list: if isRoomMember(roomId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(playerId) &&
+                         request.auth.uid == playerId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'displayName', 'busId', 'liveryColorHex', 'readyState', 'worldX', 'worldZ', 'headingDeg', 'speedKmh', 'turnSignal', 'headlightsOn', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'displayName', 'busId', 'liveryColorHex', 'readyState', 'worldX', 'worldZ', 'headingDeg', 'speedKmh', 'turnSignal', 'headlightsOn', 'updatedAt']) &&
+                         isValidRoomPlayer(incoming()) &&
+                         isRoomMember(roomId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(playerId) &&
+                         request.auth.uid == playerId &&
+                         isValidRoomPlayer(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'busId', 'liveryColorHex', 'readyState', 'worldX', 'worldZ', 'headingDeg', 'speedKmh', 'turnSignal', 'headlightsOn', 'updatedAt']) &&
+                         isRoomMember(roomId);
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(playerId) &&
+                         (request.auth.uid == playerId ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+
+      // 4. Room Chat Messages
+      match /messages/{messageId} {
+        allow get, list: if isRoomMember(roomId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().keys().hasAll(['senderId', 'senderName', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'createdAt']) &&
+                         isValidRoomMessage(incoming()) &&
+                         isRoomMember(roomId);
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
+                         (existing().senderId == request.auth.uid ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+    }
+  }
+}

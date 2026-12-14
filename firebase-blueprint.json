@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player profile, economy balance, owned buses, customization, and settings for R8 Bangladesh Bus Simulator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Driver display name shown in garage and multiplayer rooms." },
+        "balanceBdt": { "type": "integer", "description": "In-game currency balance in Bangladeshi Taka (BDT)." },
+        "xp": { "type": "integer", "description": "Driver experience points." },
+        "level": { "type": "integer", "description": "Driver level (>= 1)." },
+        "selectedBusId": { "type": "string", "description": "Currently active bus ID from the catalog." },
+        "ownedBusIds": { "type": "array", "description": "Bounded list of unlocked bus IDs (max 20)." },
+        "liveryColorHex": { "type": "string", "description": "Selected hex livery accent color (#RRGGBB)." },
+        "completedMissions": { "type": "integer", "description": "Total passenger missions completed." },
+        "distanceKm": { "type": "number", "description": "Cumulative distance driven in kilometers." },
+        "languageCode": { "type": "string", "enum": ["en", "bn"], "description": "UI language preference." },
+        "graphicsQuality": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"], "description": "Adaptive graphics preset." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "balanceBdt", "xp", "level", "selectedBusId", "ownedBusIds", "liveryColorHex", "completedMissions", "distanceKm", "languageCode", "graphicsQuality", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Private multiplayer convoy room keyed by room code.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "description": "Unique room code matching document ID." },
+        "hostId": { "type": "string", "description": "Firebase Auth UID of the room creator." },
+        "roomName": { "type": "string", "description": "Human-readable room name." },
+        "routeId": { "type": "string", "description": "Selected Bangladesh route ID." },
+        "status": { "type": "string", "enum": ["LOBBY", "DRIVING", "CLOSED"], "description": "Current room lifecycle state." },
+        "maxPlayers": { "type": "integer", "description": "Maximum allowed drivers (2-8)." },
+        "memberUids": { "type": "array", "description": "Bounded list of current member UIDs (max 8)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomCode", "hostId", "roomName", "routeId", "status", "maxPlayers", "memberUids", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Transient driver presence, ready state, and throttled telemetry inside a private room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player UID matching document ID." },
+        "displayName": { "type": "string", "description": "Driver name." },
+        "busId": { "type": "string", "description": "Active bus model ID." },
+        "liveryColorHex": { "type": "string", "description": "Bus livery hex color." },
+        "readyState": { "type": "string", "enum": ["WAITING", "READY", "DRIVING"], "description": "Lobby or driving status." },
+        "worldX": { "type": "number", "description": "World lateral offset in meters." },
+        "worldZ": { "type": "number", "description": "World forward distance in meters." },
+        "headingDeg": { "type": "number", "description": "Heading angle in degrees." },
+        "speedKmh": { "type": "number", "description": "Current bus speed in km/h." },
+        "turnSignal": { "type": "string", "enum": ["OFF", "LEFT", "RIGHT", "HAZARD"], "description": "Active indicator state." },
+        "headlightsOn": { "type": "boolean", "description": "Headlights toggle state." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last telemetry timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "busId", "liveryColorHex", "readyState", "worldX", "worldZ", "headingDeg", "speedKmh", "turnSignal", "headlightsOn", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Chat message inside a private multiplayer convoy room.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Firebase Auth UID of the sender." },
+        "senderName": { "type": "string", "description": "Display name of the sender." },
+        "text": { "type": "string", "description": "Chat message text (1-240 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated player profile, economy, garage, and settings."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Private multiplayer rooms keyed by room code."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Live driver positions, ready status, and vehicle state in a room."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Convoy lobby and driving chat messages."
+    }
+  }
+}

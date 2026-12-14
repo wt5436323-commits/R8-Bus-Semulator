@@ -1,0 +1,6 @@
+{
+  "name": "R8 Bus Sim",
+  "description": "R8 Bangladesh Bus Simulator — open-world Bangladesh driving simulator with real OpenStreetMap roads, garage, missions, and private multiplayer rooms by RAFI HASAN.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
