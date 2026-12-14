@@ -15,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,12 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+fun isFirebaseConfigured(context: Context): Boolean = try {
+    FirebaseApp.getApps(context).isNotEmpty()
+} catch (_: Exception) {
+    false
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -37,6 +44,10 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
+    if (!isFirebaseConfigured(context)) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
@@ -100,6 +111,10 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
+    if (!isFirebaseConfigured(context)) {
+        onAuthError("Firebase is not configured in this APK. Use Offline Mode or add app/google-services.json.")
+        return
+    }
     val clientId = resolveWebClientId(context) ?: run {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
@@ -142,7 +157,11 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Exception) {
+                    // Safe when running in offline mode without Firebase initialized
+                }
                 onSignOutComplete()
             }
         }

@@ -39,10 +39,14 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class GameViewModel(
     private val currentUserId: String,
-    private val repository: BusSimRepository,
+    private val repository: BusSimRepository?,
     private val osmRepository: OsmRoadRepository,
     appContext: Context
 ) : ViewModel() {
+
+    private val _localProfile = MutableStateFlow(
+        UserProfile(userId = currentUserId, displayName = "R8 Driver")
+    )
 
     private val _selectedRoute = MutableStateFlow(BangladeshCatalog.pilotRoutes.first())
     val selectedRoute: StateFlow<BangladeshRoute> = _selectedRoute.asStateFlow()
@@ -90,41 +94,50 @@ class GameViewModel(
         }
     }
 
-    val profileState: StateFlow<UiState<UserProfile>> = repository.observeUserProfile()
-        .map<UserProfile?, UiState<UserProfile>> { profile ->
-            if (profile != null) UiState.Success(profile) else UiState.Loading
-        }
-        .catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            emit(UiState.Error(fsError?.message ?: error.message ?: "Failed to load profile"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = UiState.Loading
-        )
+    val profileState: StateFlow<UiState<UserProfile>> = if (repository == null) {
+        _localProfile.map { UiState.Success(it) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Success(_localProfile.value))
+    } else {
+        repository.observeUserProfile()
+            .map<UserProfile?, UiState<UserProfile>> { profile ->
+                if (profile != null) UiState.Success(profile) else UiState.Loading
+            }
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                emit(UiState.Error(fsError?.message ?: error.message ?: "Failed to load profile"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+    }
 
-    val myRoomsState: StateFlow<UiState<List<MultiplayerRoom>>> = repository.observeMyRooms()
-        .map<List<MultiplayerRoom>, UiState<List<MultiplayerRoom>>> { UiState.Success(it) }
-        .catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            emit(UiState.Error(fsError?.message ?: error.message ?: "Failed to load rooms"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = UiState.Loading
-        )
+    val myRoomsState: StateFlow<UiState<List<MultiplayerRoom>>> = if (repository == null) {
+        MutableStateFlow(UiState.Success(emptyList()))
+    } else {
+        repository.observeMyRooms()
+            .map<List<MultiplayerRoom>, UiState<List<MultiplayerRoom>>> { UiState.Success(it) }
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                emit(UiState.Error(fsError?.message ?: error.message ?: "Failed to load rooms"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+    }
 
     val activeRoom: StateFlow<MultiplayerRoom?> = _activeRoomCode
         .flatMapLatest { code ->
-            if (code.isNullOrBlank()) flowOf(null)
+            if (repository == null || code.isNullOrBlank()) flowOf(null)
             else repository.observeRoom(code).catch { error ->
                 val fsError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -137,7 +150,7 @@ class GameViewModel(
 
     val roomPlayers: StateFlow<List<RoomPlayer>> = _activeRoomCode
         .flatMapLatest { code ->
-            if (code.isNullOrBlank()) flowOf(emptyList())
+            if (repository == null || code.isNullOrBlank()) flowOf(emptyList())
             else repository.observeRoomPlayers(code).catch { error ->
                 val fsError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -150,7 +163,7 @@ class GameViewModel(
 
     val roomMessages: StateFlow<List<RoomMessage>> = _activeRoomCode
         .flatMapLatest { code ->
-            if (code.isNullOrBlank()) flowOf(emptyList())
+            if (repository == null || code.isNullOrBlank()) flowOf(emptyList())
             else repository.observeRoomMessages(code).catch { error ->
                 val fsError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -174,8 +187,10 @@ class GameViewModel(
             // Safe fallback on restricted environments
         }
 
-        viewModelScope.launch {
-            repository.ensureProfileExists()
+        if (repository != null) {
+            viewModelScope.launch {
+                repository.ensureProfileExists()
+            }
         }
         loadRouteOsm(_selectedRoute.value)
     }
@@ -237,6 +252,10 @@ class GameViewModel(
         (profileState.value as? UiState.Success)?.data ?: UserProfile(userId = currentUserId)
 
     fun updateLanguage(code: String) {
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(languageCode = code)
+            return
+        }
         viewModelScope.launch {
             val res = repository.updateProfileFields(mapOf("languageCode" to code))
             if (res.isFailure) {
@@ -246,6 +265,10 @@ class GameViewModel(
     }
 
     fun updateGraphicsQuality(quality: GraphicsQuality) {
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(graphicsQuality = quality.name)
+            return
+        }
         viewModelScope.launch {
             val res = repository.updateProfileFields(mapOf("graphicsQuality" to quality.name))
             if (res.isFailure) {
@@ -257,6 +280,11 @@ class GameViewModel(
     fun updateDisplayName(name: String) {
         val clean = name.trim().take(36)
         if (clean.isEmpty()) return
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(displayName = clean)
+            _toastMessage.value = "Driver name updated"
+            return
+        }
         viewModelScope.launch {
             val res = repository.updateProfileFields(mapOf("displayName" to clean))
             _toastMessage.value = if (res.isSuccess) "Driver name updated" else "Update failed"
@@ -264,6 +292,10 @@ class GameViewModel(
     }
 
     fun updateLiveryColor(hex: String) {
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(liveryColorHex = hex)
+            return
+        }
         viewModelScope.launch {
             val res = repository.updateProfileFields(mapOf("liveryColorHex" to hex))
             if (res.isFailure) {
@@ -274,6 +306,22 @@ class GameViewModel(
 
     fun buyOrEquipBus(busId: String, priceBdt: Long) {
         val profile = currentProfile()
+        if (repository == null) {
+            if (profile.ownedBusIds.contains(busId)) {
+                _localProfile.value = profile.copy(selectedBusId = busId)
+                _toastMessage.value = "Bus equipped!"
+            } else if (profile.balanceBdt >= priceBdt) {
+                _localProfile.value = profile.copy(
+                    balanceBdt = profile.balanceBdt - priceBdt,
+                    ownedBusIds = (profile.ownedBusIds + busId).distinct(),
+                    selectedBusId = busId
+                )
+                _toastMessage.value = "New R8 bus unlocked & equipped!"
+            } else {
+                _toastMessage.value = "Insufficient BDT balance"
+            }
+            return
+        }
         viewModelScope.launch {
             _isBusyAction.value = true
             val res = repository.purchaseBus(profile, busId, priceBdt)
@@ -288,6 +336,17 @@ class GameViewModel(
 
     fun completeTripReward(distanceKm: Double, fareBdt: Long, xpEarned: Long) {
         val profile = currentProfile()
+        if (repository == null) {
+            val newXp = profile.xp + xpEarned
+            _localProfile.value = profile.copy(
+                balanceBdt = profile.balanceBdt + fareBdt,
+                xp = newXp,
+                level = (1L + newXp / 500L).coerceAtMost(999L),
+                completedMissions = profile.completedMissions + 1L,
+                distanceKm = profile.distanceKm + distanceKm
+            )
+            return
+        }
         viewModelScope.launch {
             val res = repository.recordMissionComplete(profile, fareBdt, xpEarned, distanceKm)
             if (res.isFailure) {
@@ -299,10 +358,14 @@ class GameViewModel(
     // ---------------- Multiplayer ----------------
 
     fun createPrivateRoom(roomName: String) {
+        val repo = repository ?: run {
+            _toastMessage.value = "Multiplayer requires app/google-services.json in the APK."
+            return
+        }
         val profile = currentProfile()
         viewModelScope.launch {
             _isBusyAction.value = true
-            val res = repository.createRoom(roomName, _selectedRoute.value.id, profile)
+            val res = repo.createRoom(roomName, _selectedRoute.value.id, profile)
             _isBusyAction.value = false
             res.onSuccess { code ->
                 _activeRoomCode.value = code
@@ -314,10 +377,14 @@ class GameViewModel(
     }
 
     fun joinPrivateRoom(roomCode: String) {
+        val repo = repository ?: run {
+            _toastMessage.value = "Multiplayer requires app/google-services.json in the APK."
+            return
+        }
         val profile = currentProfile()
         viewModelScope.launch {
             _isBusyAction.value = true
-            val res = repository.joinRoom(roomCode, profile)
+            val res = repo.joinRoom(roomCode, profile)
             _isBusyAction.value = false
             res.onSuccess { code ->
                 _activeRoomCode.value = code
@@ -333,10 +400,11 @@ class GameViewModel(
     }
 
     fun leaveActiveRoom() {
+        val repo = repository ?: return
         val code = _activeRoomCode.value ?: return
         viewModelScope.launch {
             _isBusyAction.value = true
-            repository.leaveRoom(code)
+            repo.leaveRoom(code)
             _activeRoomCode.value = null
             _isBusyAction.value = false
             _toastMessage.value = "Left room $code"
@@ -344,12 +412,13 @@ class GameViewModel(
     }
 
     fun toggleReadyState() {
+        val repo = repository ?: return
         val code = _activeRoomCode.value ?: return
         val profile = currentProfile()
         val me = roomPlayers.value.firstOrNull { it.userId == currentUserId }
         val next = if (me?.readyState == "READY") "WAITING" else "READY"
         viewModelScope.launch {
-            repository.updateMyPlayerState(
+            repo.updateMyPlayerState(
                 roomCode = code,
                 displayName = profile.displayName,
                 busId = profile.selectedBusId,
@@ -366,17 +435,19 @@ class GameViewModel(
     }
 
     fun startConvoy() {
+        val repo = repository ?: return
         val code = _activeRoomCode.value ?: return
         viewModelScope.launch {
-            repository.updateRoomStatus(code, "DRIVING")
+            repo.updateRoomStatus(code, "DRIVING")
         }
     }
 
     fun sendChatMessage(text: String) {
+        val repo = repository ?: return
         val code = _activeRoomCode.value ?: return
         val profile = currentProfile()
         viewModelScope.launch {
-            val res = repository.sendMessage(code, profile.displayName, text)
+            val res = repo.sendMessage(code, profile.displayName, text)
             if (res.isFailure) {
                 _toastMessage.value = "Message failed to send"
             }
@@ -394,13 +465,14 @@ class GameViewModel(
         turnSignal: String,
         headlightsOn: Boolean
     ) {
+        val repo = repository ?: return
         val code = _activeRoomCode.value ?: return
         val now = System.currentTimeMillis()
         if (now - lastTelemetrySentMs < 500L) return
         lastTelemetrySentMs = now
         val profile = currentProfile()
         viewModelScope.launch {
-            repository.updateMyPlayerState(
+            repo.updateMyPlayerState(
                 roomCode = code,
                 displayName = profile.displayName,
                 busId = profile.selectedBusId,

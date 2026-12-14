@@ -65,24 +65,28 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueOffline: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
+    val firebaseReady = remember(context) { isFirebaseConfigured(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lang by remember { mutableStateOf("en") }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(firebaseReady) {
+        if (firebaseReady) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     Box(
@@ -318,6 +322,42 @@ fun AuthScreen(
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
+                }
+
+                if (!firebaseReady) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onContinueOffline,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ElectricBlue,
+                            contentColor = TextPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("play_offline_button")
+                    ) {
+                        Text(
+                            text = tr(
+                                lang,
+                                "Play Offline (Pilot Mode)",
+                                "অফলাইন পাইলট মোডে খেলুন"
+                            ),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = tr(
+                            lang,
+                            "Multiplayer & Google Sign-In need app/google-services.json in the build.",
+                            "মাল্টিপ্লেয়ার ও Google Sign-In এর জন্য app/google-services.json প্রয়োজন।"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))

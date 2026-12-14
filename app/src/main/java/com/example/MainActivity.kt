@@ -50,6 +50,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.tr
 import com.example.data.osm.OsmRoadRepository
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.isFirebaseConfigured
 import com.example.ui.game.DriveScreen
 import com.example.ui.screens.GarageScreen
 import com.example.ui.screens.HomeScreen
@@ -82,24 +83,51 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val firebaseReady = remember(context) { isFirebaseConfigured(context) }
+    var currentUser by remember {
+        mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
+    }
+    var offlineGuestMode by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose {}
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    if (currentUser == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-    } else {
-        val uid = currentUser!!.uid
-        key(uid) {
-            AuthenticatedAppShell(
-                currentUserId = uid,
-                onSignedOut = { currentUser = null }
+    when {
+        currentUser != null -> {
+            val uid = currentUser!!.uid
+            key(uid) {
+                AuthenticatedAppShell(
+                    currentUserId = uid,
+                    isOfflineGuest = false,
+                    onSignedOut = { currentUser = null }
+                )
+            }
+        }
+        offlineGuestMode -> {
+            key("offline_guest") {
+                AuthenticatedAppShell(
+                    currentUserId = "offline_guest",
+                    isOfflineGuest = true,
+                    onSignedOut = { offlineGuestMode = false }
+                )
+            }
+        }
+        else -> {
+            AuthScreen(
+                onAuthSuccess = {
+                    if (firebaseReady) currentUser = Firebase.auth.currentUser
+                },
+                onContinueOffline = { offlineGuestMode = true }
             )
         }
     }
@@ -115,6 +143,7 @@ private data class NavTab(
 @Composable
 private fun AuthenticatedAppShell(
     currentUserId: String,
+    isOfflineGuest: Boolean = false,
     onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -124,7 +153,7 @@ private fun AuthenticatedAppShell(
             initializer {
                 GameViewModel(
                     currentUserId = currentUserId,
-                    repository = BusSimRepository(context.applicationContext),
+                    repository = if (isOfflineGuest) null else BusSimRepository(context.applicationContext),
                     osmRepository = OsmRoadRepository(),
                     appContext = context.applicationContext
                 )
