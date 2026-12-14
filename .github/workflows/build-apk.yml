@@ -234,7 +234,9 @@ jobs:
                 echo ""
                 echo "### Detected Gradle Error"
                 echo '```text'
-                grep -E 'FAILURE:|What went wrong:|Caused by:|Execution failed for task|> ' "${RUNNER_TEMP}/gradle-build.log" | head -n 40 || true
+                grep -E '^e: |Caused by:|Execution failed for task' "${RUNNER_TEMP}/gradle-build.log" | head -n 30 || true
+                echo "---"
+                grep -A 25 '^FAILURE:' "${RUNNER_TEMP}/gradle-build.log" | head -n 30 || true
                 echo '```'
               fi
             } >> "$GITHUB_STEP_SUMMARY"
