@@ -85,7 +85,12 @@ jobs:
 
       - name: Build debug APK
         id: build_apk
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: |
+          set -o pipefail
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::warning::app/google-services.json is missing in this repository."
+          fi
+          gradle :app:assembleDebug --stacktrace --no-daemon 2>&1 | tee "${RUNNER_TEMP}/gradle-build.log"
 
       - name: Verify debug APK
         id: verify_apk
@@ -224,7 +229,14 @@ jobs:
               echo "- **Verify step:** \`${VERIFY_OUTCOME}\`"
               echo "- **Artifact upload:** \`${UPLOAD_OUTCOME}\`"
               echo ""
-              echo "Open the **Build debug APK** step log above to see the exact Gradle error."
+              echo "Open the **Build debug APK** step log above to see the full Gradle log."
+              if [ -f "${RUNNER_TEMP}/gradle-build.log" ]; then
+                echo ""
+                echo "### Detected Gradle Error"
+                echo '```text'
+                grep -E 'FAILURE:|What went wrong:|Caused by:|Execution failed for task|> ' "${RUNNER_TEMP}/gradle-build.log" | head -n 40 || true
+                echo '```'
+              fi
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
